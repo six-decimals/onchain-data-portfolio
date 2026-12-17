@@ -1,4 +1,4 @@
--- Dune query: PENDING — save after validation as 03-05-baseline-incremental-parity
+-- Dune query: https://dune.com/queries/8127558/
 -- File: parity_check.sql
 -- Purpose:
 --   Compare the repaired baseline path with the optimized full-refresh path

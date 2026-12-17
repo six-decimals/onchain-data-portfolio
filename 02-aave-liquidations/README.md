@@ -1,165 +1,52 @@
-# Aave V3 Ethereum Liquidations
+# Aave V3 · Daily liquidated debt on Ethereum
 
-**Who this table serves.** This package primarily serves engineering and
-product consumers (B26 ruling). Typical queries they would run: joining
-liquidation events to open positions for risk monitoring, per-liquidator and
-per-asset flow analysis, and verifying that a downstream dashboard's
-liquidation totals reproduce exactly from raw events. Finance-audit and
-research users can rely on the same table because every number in this
-package closes to a public, rerunnable query.
+**308 events matched both lending legs.** Debt prices were available for 305, totaling **$14,310,881.46**. Filtering to events with both legs priced would keep 296 events and discard nine usable debt prices.
 
-This package builds an event-level liquidation model from Aave V3 Ethereum
-`LiquidationCall` events and reconciles every in-scope event against the two
-current Spellbook lending legs.
+[Use the daily query](daily_debt.sql) · [Inspect the event model](liquidations_model.sql) · [Reconciliation](reconciliation.sql) · [Detailed figures](SUMMARY.md)
 
-For the fixed UTC window `[2026-06-14 00:00:00, 2026-07-14 00:00:00)`, the
-model contains 308 events and 308 distinct `(tx_hash, evt_index)` keys. All 308
-keys match both Spellbook legs exactly at the row level. The closed ledger is:
+## Which number belongs on the dashboard?
 
-```text
-308 exact matches
-= 296 fully priced exact matches
-+ 12 exact matches with synchronized model/Spellbook price-null status
-```
+The metric is debt repaid in liquidations in Aave V3's Ethereum main market. The study covers `[2026-06-14, 2026-07-14)` UTC. Show the event count, priced count and priced subtotal together. A collateral chart needs its own coverage measure.
 
-The 12 price-null events are a subset of the 308 exact matches, not additional
-events. They comprise three events with a missing debt-leg price and nine
-events with a missing collateral-leg price; no event is missing both prices.
-There are zero event-level differences and zero unresolved differences.
-
-## Scope
-
-| Dimension | Definition |
-| --- | --- |
-| Blockchain | Ethereum |
-| Protocol | Aave V3 |
-| Market | Main Aave market only: `project = 'aave'` and `version = '3'` |
-| Time window | `2026-06-14 00:00:00 UTC` inclusive to `2026-07-14 00:00:00 UTC` exclusive |
-| Event grain | One row per `(tx_hash, evt_index)` |
-| Raw source | `aave_v3_ethereum.Pool_evt_LiquidationCall` |
-| Spellbook debt leg | `lending.borrow`, filtered to `transaction_type = 'borrow_liquidation'` |
-| Spellbook collateral leg | `lending.supply`, filtered to `transaction_type = 'deposit_liquidation'` |
-
-The current Spellbook representation is a paired debt-leg and collateral-leg
-interface. The legacy candidates `lending.liquidations` and
-`aave.liquidations` did not exist in the live Dune environment during
-discovery.
-
-Three non-main-market rows per Spellbook leg were excluded—two
-`aave_lido`, one `aave_etherfi`, and zero `aave_horizon`—per B04 scope ruling.
-None of those excluded keys entered the reconciliation or the difference
-ledger.
-
-## Model
-
-[liquidations_model.sql](./liquidations_model.sql) converts raw token amounts
-using Ethereum token metadata and produces, at minimum:
-
-- block time and block number;
-- transaction hash and event index;
-- liquidator and borrower;
-- collateral and debt asset addresses;
-- normalized collateral and debt amounts;
-- debt-leg and collateral-leg USD values.
-
-The model retains both priced legs. Under the approved definition,
-`liquidation_amount_usd` is the debt amount in USD. Pricing uses
-`prices.usd` at the event's UTC minute. An event is retained with a `NULL` USD
-value when its price is unavailable.
-
-The v1 acceptance check returned 308 rows, 308 distinct event keys, no duplicate
-surplus, no raw/model field mismatches, and no amount-scaling mismatches. All 29
-relevant assets had unique decimal metadata. Eight events used
-`receiveAToken = true`; 300 used `false`.
-
-## Reconciliation
-
-[reconciliation.sql](./reconciliation.sql) joins the model to both Spellbook
-legs on `(tx_hash, evt_index)`. It checks:
-
-- key coverage and duplicate surplus;
-- block number, asset, borrower, and liquidator mappings;
-- raw and normalized token amounts;
-- price-null status and priced USD amounts.
-
-Spellbook stores liquidation flow amounts with a negative sign, so its USD
-amounts are compared by absolute value. The model and Spellbook use the same
-minute-level `prices.usd` methodology.
-
-The result is exact at event level:
-
-| Check | Result |
-| --- | ---: |
-| Model event keys | 308 |
-| Matched debt-leg keys | 308 |
-| Matched collateral-leg keys | 308 |
-| Duplicate-key surplus, each side | 0 |
-| Structural or amount mismatch rows | 0 |
-| Price-null status mismatch rows | 0 |
-| Priced USD mismatch rows | 0 |
-| Total event-level difference keys | 0 |
-| Unresolved difference keys | 0 |
-| Closed-ledger status | `PASS_CLOSED_LEDGER` |
-
-## Amounts and Price Coverage
-
-| Metric | Model | Spellbook absolute amount |
+| Dashboard measure | Events | Priced subtotal |
 | --- | ---: | ---: |
-| Priced debt/liquidation total, USD | 14,310,881.46313344 | 14,310,881.463133432 |
-| Priced collateral total, USD | 15,105,498.884850744 | 15,105,498.884850746 |
-| Priced debt events | 305 | 305 |
-| Priced collateral events | 299 | 299 |
-| Events with both legs priced | 296 | 296 |
+| Liquidations, including missing prices | 308 | — |
+| Priced debt | 305 | $14,310,881.46 |
+| Priced collateral | 299 | $15,105,498.88 |
+| Both prices present | 296 | — |
 
-Deterministic totals (`DECIMAL(38,18)`, identical on both sides; source
-query Q09): debt `14,310,881.463133433088215212` USD; collateral
-`15,105,498.884850749385411410` USD. Six-decimal display values:
-**14,310,881.463133** and **15,105,498.884851**.
+The [daily DuneSQL example](daily_debt.sql) reads `query_8092290`, uses minute prices and reports **one row per UTC day with events**. Reject days with `rejected_key_rows > 0`. Multiple quotes or inconsistent decimal metadata leave the USD value null. The price check is stricter than the historical reconciliation. Its small [local tests](../checks.py) cover duplicate keys, duplicate quotes, a cross-chain quote, missing prices and an all-unpriced day. The table above comes from the historical checks.
 
-The tiny independently aggregated double-precision residuals
-(`7.450580596923828e-9` for debt and `-1.862645149230957e-9` for collateral)
-are floating-point summation artifacts, not event differences. Same-row joined
-differences sum to zero, and `DECIMAL(38,18)` totals close to exactly zero.
+## Why the event index matters
 
-These USD totals cover only priced legs. They must not be interpreted as the
-complete economic value of the 308 events because 12 events contain one
-unpriced leg.
+[One transaction](https://etherscan.io/tx/0xfcdbe42aab031f78bbd55ab554d994139b34196a26eda941bfebb086153cf34b#eventlog) has four `LiquidationCall` events for four borrowers. The liquidator and the debt asset are the same throughout.
+
+| Event index | USDT repaid |
+| ---: | ---: |
+| 958 | 0.704720 |
+| 971 | 0.810977 |
+| 980 | 0.563996 |
+| 989 | 0.942706 |
+| **Total** | **3.022399** |
+
+Given one row per event on each side, joining on transaction and liquidator alone would produce 16 combinations and 12.089596 USDT. The two lending legs share the liquidation event index. Using `(tx_hash, evt_index)` preserves four pairs. The [local reproduction](../checks.py) uses the four receipt amounts. A separate token transfer has its own log index.
+
+## Data contract
+
+- [Q06](https://dune.com/queries/8092290/) emits 17 columns per decoded `LiquidationCall` including both raw and normalized token quantities, borrower, liquidator and `receive_atoken`. It has no USD columns.
+- [Q08](https://dune.com/queries/8092306/) rebuilds those events, adds minute prices and checks `lending.borrow` and `lending.supply`. It returns a reconciliation summary. The two sides share a pricing method, so errors in a shared input can survive this check.
+- [Q10](https://dune.com/queries/8092350/) closes the event ledger. All 12 missing-price cases are inside the 308 events. Three lack debt prices and nine lack collateral prices.
 
 ## Evidence
 
-All ten evidence queries are public and rerunnable:
-
-| # | Evidence | Public query |
+| Step | Dune query | Purpose |
 | --- | --- | --- |
-| Q01 | Raw LiquidationCall schema | https://dune.com/queries/8091621/ |
-| Q02 | Live lending table inventory | https://dune.com/queries/8092115/ |
-| Q03 | Spellbook borrow schema | https://dune.com/queries/8092234/ |
-| Q04 | Spellbook supply schema | https://dune.com/queries/8092242/ |
-| Q05 | Baseline and scope counts | https://dune.com/queries/8092277/ |
-| Q06 | Event-level liquidation model | https://dune.com/queries/8092290/ |
-| Q07 | Raw-to-model acceptance | https://dune.com/queries/8092298/ |
-| Q08 | Spellbook reconciliation | https://dune.com/queries/8092306/ |
-| Q09 | Missing-price and float diagnostic | https://dune.com/queries/8092322/ |
-| Q10 | Closed reconciliation ledger | https://dune.com/queries/8092350/ |
+| Discovery | [Q01](https://dune.com/queries/8091621/) · [Q02](https://dune.com/queries/8092115/) · [Q03](https://dune.com/queries/8092234/) · [Q04](https://dune.com/queries/8092242/) | Decoded source and actual lending schemas |
+| Scope | [Q05](https://dune.com/queries/8092277/) | Exclude two Lido and one EtherFi records per leg |
+| Events | [Q06](https://dune.com/queries/8092290/) · [Q07](https://dune.com/queries/8092298/) | Event and amount checks, 29 assets, eight aToken events |
+| Valuation | [Q08](https://dune.com/queries/8092306/) · [Q09](https://dune.com/queries/8092322/) | `PASS_EXACT_RECONCILIATION` and reconciliation of floating-point residuals |
+| Ledger | [Q10](https://dune.com/queries/8092350/) | `PASS_CLOSED_LEDGER` |
 
-Spellbook source logic was inspected at commit
-`f8e655c11eec6d11d2c1a1d3081e8511b9aa0395`:
+Spellbook logic at the comparison commit · [Borrow](https://github.com/duneanalytics/spellbook/blob/f8e655c11eec6d11d2c1a1d3081e8511b9aa0395/dbt_subprojects/hourly_spellbook/macros/sector/lending/lending_enrich_borrow.sql) · [Supply](https://github.com/duneanalytics/spellbook/blob/f8e655c11eec6d11d2c1a1d3081e8511b9aa0395/dbt_subprojects/hourly_spellbook/macros/sector/lending/lending_enrich_supply.sql)
 
-- [Borrow enrichment macro](https://github.com/duneanalytics/spellbook/blob/f8e655c11eec6d11d2c1a1d3081e8511b9aa0395/dbt_subprojects/hourly_spellbook/macros/sector/lending/lending_enrich_borrow.sql)
-- [Supply enrichment macro](https://github.com/duneanalytics/spellbook/blob/f8e655c11eec6d11d2c1a1d3081e8511b9aa0395/dbt_subprojects/hourly_spellbook/macros/sector/lending/lending_enrich_supply.sql)
-
-## Package Contents
-
-- `README.md` — project entry point, method, result, and limitations.
-- `SUMMARY.md` — frozen numeric ledger and acceptance totals.
-- `liquidations_model.sql` — raw-event model and USD enrichment.
-- `reconciliation.sql` — row-level comparison and closed-ledger checks.
-- `findings.md` — scope rulings, difference classification, diagnostics, and
-  error log.
-
-## Limits
-
-The conclusions apply only to the stated Ethereum main-market window. They do
-not establish equivalence for other Aave markets, chains, time periods, future
-Spellbook revisions, or price sources. Missing prices are reported as `NULL`;
-they are not imputed or silently excluded from event counts.
+[Mapping, limitations and corrections](findings.md) · [Portfolio](../README.md)

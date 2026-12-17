@@ -4,21 +4,16 @@ Purpose:
   Build the unpriced Aave V3 Ethereum event-level liquidation model from
   decoded Pool LiquidationCall events for the frozen UTC window.
 
-Raw source:
+Decoded event source:
   aave_v3_ethereum.Pool_evt_LiquidationCall
 
 Token metadata source:
   tokens.erc20
 
-Expected output:
+Historical output for the saved window:
   308 rows and 17 columns.
   One row must represent one LiquidationCall event keyed by
   tx_hash + evt_index.
-
-Paste back:
-  Paste the displayed total row count and rows 1-5.
-  A screenshot is acceptable if copying all 17 columns is inconvenient.
-  If the query fails, paste the complete error and execution ID.
 */
 
 WITH token_metadata_ranked AS (

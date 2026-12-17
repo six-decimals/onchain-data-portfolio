@@ -7,7 +7,9 @@
 --         and explicit date-bounded historical backfills.
 --   B9=3: shared DECIMAL arithmetic with a Uniswap V3 override.
 --   B3-02=1: validate by same-snapshot row parity, not historical totals.
---   B3-03=2: delete and reinsert complete block_date partitions.
+--   delete+insert replaces dates present in the incoming rows.
+--   A date that becomes empty can leave stale data. See test/replay.py.
+--   Check source completeness and event keys before publishing.
 -- Full refresh:
 --   dbt run --select incremental_model --full-refresh
 -- Targeted backfill:
@@ -15,7 +17,7 @@
 --   '{"backfill_start_date":"YYYY-MM-DD",
 --     "backfill_end_date":"YYYY-MM-DD"}'
 -- Backfill dates are UTC, start-inclusive, and end-exclusive.
--- block_date is the partition replacement key.
+-- block_date is the logical replacement key. No physical partition is configured.
 -- Row uniqueness remains (tx_hash, evt_index).
 -- Frozen expected result from Dune query 8127229:
 --   Query run: 2026-07-27 16:45:58.655 UTC.

@@ -1,264 +1,61 @@
-# Ethereum Stablecoin Organic-Activity Methodology
+# Ethereum stablecoins · From transfers to a review queue
 
-This project builds an address-level screening method for Ethereum USDC and
-USDT activity. It asks a narrow question: among addresses with sustained
-activity, how many show no screening signal, one signal family, or at least
-two independent signal families?
+Two questions guide this project. How much of each token changed hands within a transaction? Which active addresses warrant review under a stated rule?
 
-An **actor proxy** is one Ethereum address used as the measurable stand-in for
-an actor. It is not evidence that one address equals one person. The output is
-a triage system, not a detector with labeled ground truth.
+[Small SQL examples](transfer_examples.sql) · [Full movement query](movement.sql) · [Classification](https://dune.com/queries/8233932) · [Numeric results and query index](SUMMARY.md)
 
-For UTC `[2026-06-14, 2026-07-14)`, 399,930 qualified actor proxies produced
-the frozen classification below:
+## What a transfer total misses
 
-| Class | Rule | Actors | Share |
-| --- | --- | ---: | ---: |
-| `organic candidate` | 0 signal families | 246,237 | 61.570025% |
-| `ambiguous` | exactly 1 signal family | 147,761 | 36.946716% |
-| `likely inorganic` | at least 2 signal families | 5,932 | 1.483260% |
-| Total | partition check | 399,930 | 100.000000% |
+[USDC logs 240, 242 and 243](https://etherscan.io/tx/0x4f112cb6a1cb5565f36c30ad7e508c33703f952f6febfa68e8fdda80dfc3fe19#eventlog) each carry 17,000,000 base units. The intermediate addresses receive and send the same amount within this transaction. Each ends flat in USDC. The last address gains 17 USDC. Its identity and the purpose of the transfer remain separate questions.
 
-The names are deliberately asymmetric. `likely inorganic` requires at least
-two families, while `organic candidate` means only that none of the four
-implemented families fired. Neither class establishes intent, ownership, or
-the absence of behavior the model cannot observe.
-
-## Scope
-
-| Dimension | Frozen definition |
-| --- | --- |
-| Blockchain | Ethereum |
-| Tokens | USDC `0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48`; USDT `0xdac17f958d2ee523a2206206994597c13d831ec7` |
-| Main window | UTC `[2026-06-14, 2026-07-14)` |
-| Actor unit | One Ethereum address actor proxy |
-| Primary event source | `erc20_ethereum.evt_transfer` |
-| Curated reconciliation source | `tokens.transfers`, filtered to `blockchain = 'ethereum'` |
-| Funding lookback | Rolling 30 days before each actor's first main-window activity |
-| Qualification | At least 10 nonzero transaction-token groups and at least 4 active days for one address-token pair |
-| Stablecoin valuation | One token unit equals one nominal USD for methodology calculations; this is not a market-price claim |
-
-Both token contracts expose six verified decimals in the observed data. Base
-events keep positive transfers and exclude the zero address and self-transfers.
-
-## What the Pipeline Measures
-
-A **transaction-token group** nets every address leg for one token in one
-transaction before any metric is calculated. **Transaction-token movement**
-then counts the balanced economic movement once rather than summing every raw
-transfer leg. This prevents routers and multi-leg transactions from inflating
-activity merely because the same value crossed several event rows.
-
-The pipeline proceeds in six stages:
-
-1. Read raw USDC and USDT `Transfer` events and reconcile event keys and raw
-   amounts to `tokens.transfers`.
-2. Net each transaction-token group and calculate exact integer movement.
-3. Qualify address-token pairs using the frozen 10-group and 4-day gate, then
-   roll any qualifying pair up to its address actor proxy.
-4. Calculate four signal families independently.
-5. Count families per actor and assign the three frozen class names.
-6. Test sensitivity, inspect 40 deterministic cases, compare an adjacent
-   30-day window with an identical lightweight pipeline, and report where the
-   evidence does not validate the classification.
-
-## Four Signal Families
-
-An address receives at most one count from each family. Multiple branches
-inside the temporal family do not add multiple family counts. A strong funding
-flag is a subset of the funding family, not a fifth signal. Here,
-`independent` means separately defined evidence families; it is not a claim of
-statistical independence.
-
-### 1. Temporal behavior
-
-An actor hits this family when any qualified address-token pair satisfies at
-least one branch:
-
-- clock-like regularity: positive median interval, interval coefficient of
-  variation at most 7,000 bps, and interquartile range divided by median at
-  most 6,000 bps;
-- same-second burst: zero-second intervals are at least 2,000 bps of all
-  intervals;
-- single-day burst: the busiest day contains at least 8,000 bps of groups and
-  daily concentration HHI is at least 6,500 bps.
-
-The main window contains 10,886 temporal-signal actors: 1,610 clock-like,
-4,783 same-second-burst, and 4,597 single-day-burst actors. Branch counts may
-overlap.
-
-### 2. Behavioral richness
-
-This family identifies low counterparty breadth, despite its historical
-`richness` name. An actor hits when any qualified address-token pair has at
-most two distinct direct counterparties and its largest counterparty accounts
-for at least 9,500 bps of direct-counterparty transaction participations.
-
-The main window contains 4,226 actors in this family.
-
-### 3. Funding source
-
-For each qualified actor, the pipeline looks back 30 days from the actor's
-first main-window activity. The funding-source proxy is the one direct source
-on the earliest positive combined-net-inflow transaction, provided the outer
-transaction sender is external to the actor. Sources annotated in
-`cex.addresses` are excluded before clustering.
-
-A candidate actor belongs to a non-CEX source cluster with at least 10 actors
-where either:
-
-- at least 8,000 bps of the cluster shares an exact funding amount; or
-- at least 5,000 bps shares a funding hour.
-
-The strong subset requires both conditions. The frozen manifest contains
-1,876 candidate actors and 32 strong actors. Both flags count as one funding
-family.
-
-### 4. Economic rationality
-
-For each transfer-bearing Ethereum transaction, the pipeline compares the
-transaction's execution fee in USD with combined USDC/USDT movement valued at
-nominal face value. A transaction fires when execution fee is at least the
-movement value. An actor hits the family when at least 50% of its qualified
-nonzero transaction groups fire.
-
-This B5-20 threshold produces 142,666 economic-signal actors. The family is a
-cost-pressure diagnostic. It does not prove that an actor is irrational or
-automated.
-
-## Strict and Inclusive Estimates
-
-The `ambiguous` class is reported twice instead of being silently assigned:
-
-| Estimate | Actors | Share |
-| --- | ---: | ---: |
-| Strict organic: `organic candidate` only | 246,237 | 61.570025% |
-| Inclusive organic: `organic candidate + ambiguous` | 393,998 | 98.516740% |
-| Strict inorganic: `likely inorganic` only | 5,932 | 1.483260% |
-| Inclusive inorganic: `ambiguous + likely inorganic` | 153,693 | 38.429975% |
-
-The wide interval is not a confidence interval. It is the exact consequence
-of leaving all 147,761 one-family actors unresolved.
-
-## Sybil, Wash, and Bot Detection
-
-The classifier implements a screening rule: one signal family never moves an
-actor into `likely inorganic`; two independent families do. This reduces the
-risk that ordinary batching, payroll, treasury operations, market making, or
-one expensive small transfer is treated as sufficient evidence by itself.
-
-The wash-oriented extension is intentionally separate. Among 1,876 funding
-candidates, the pair probe found 476 canonical token-address pairs with events
-in both directions, covering 3,714 events and 13,138 directed event-pair
-combinations. A 20-cell mutual-best sensitivity grid tested time windows from
-5 minutes to 7 days and amount-return tolerances from 0 to 500 bps. No cell was
-approved as a classification threshold, and the wash grid is not included in
-the four-family classification.
-
-Reverse transfers can be refunds, settlement, routing, treasury operations,
-or market making. Shared funding can reflect custodians, bridges, payroll, or
-services. Repeated timing can reflect automation without deceptive intent.
-The model therefore uses `candidate`, `ambiguous`, and `likely inorganic`, not
-`confirmed Sybil`, `wash trader`, or `bot`.
-
-## Validation Results
-
-### Threshold sensitivity
-
-The economic actor gate was tested before B5-20 was frozen:
-
-| Economic actor gate | Economic actors | `organic candidate` | `ambiguous` | `likely inorganic` |
-| --- | ---: | ---: | ---: | ---: |
-| At least one fee>=movement group | 220,652 | 172,177 | 218,057 | 9,696 |
-| At least 25% of nonzero groups | 167,516 | 222,271 | 170,850 | 6,809 |
-| At least 50% of nonzero groups — frozen | 142,666 | 246,237 | 147,761 | 5,932 |
-
-The final count for `likely inorganic` is therefore conditional on the
-approved 50% gate; the sensitivity grid shows how much this one decision
-moves the classification.
-
-### Deterministic 40-case audit
-
-The audit selects 10 addresses from each of four strata: organic boundary,
-ambiguous boundary, `likely inorganic` boundary, and high-cooccurrence
-extreme.
-It then recomputes 10,710 qualified nonzero transaction groups and 5,617
-fee>=movement groups for those 40 addresses. All case-level implementation
-checks pass.
-
-Only 12 of 40 addresses have any `labels.addresses` annotation, producing 74
-annotation rows; none matches `cex.addresses`. Those labels are external and
-often describe activity or platform usage rather than legal ownership. The
-case audit validates reproducibility and exposes examples for manual review;
-it does not establish classification precision or recall.
-
-### Adjacent-window comparison
-
-The lightweight validation uses identical qualification, temporal, richness,
-and economic logic in two adjacent nonoverlapping 30-day windows. It excludes
-funding history, CEX filtering, clustering, and wash diagnostics in both
-windows.
-
-| Window | Qualified actors | `likely inorganic` | Share |
+| One transaction, one token | Sum of legs | Largest leg | Sum of positive net changes |
 | --- | ---: | ---: | ---: |
-| `[2026-06-14, 2026-07-14)` | 399,930 | 5,525 | 1.381492% |
-| `[2026-05-15, 2026-06-14)` | 350,671 | 3,306 | 0.942764% |
+| Three consecutive 17 USDC legs, observed | 51 | 17 | 17 |
+| One sender pays 100 and 60 to two recipients, illustrative | 160 | 100 | 160 |
+| A sends 100 to B and B returns 100, illustrative | 200 | 100 | 0 |
 
-The difference is 0.438728 percentage points. It shows level sensitivity
-under the same lightweight method; it is not a time validation of the full
-four-family model.
+I keep positive transfers between nonzero, distinct addresses. Within each transaction and token I subtract sent amounts from receipts per address, then add the positive balances. The sum of all signed balances must be zero. An intermediary can provide a valuable service and still end flat. A real payment followed by a refund can also end flat.
 
-## Reproducibility
+**Main window** · Ethereum, USDC and USDT, `[2026-06-14, 2026-07-14)` UTC. The [coverage check](https://dune.com/queries/8171875) found 50,207,977 rows in each of the decoded and curated tables. For each token, row counts, distinct event key counts and raw amount totals matched. The check did not compare individual events across tables.
 
-All 28 Dune queries are public. The complete name-to-link ledger is frozen
-in [SUMMARY.md](./SUMMARY.md). Core queries are:
+The [eligible set](https://dune.com/queries/8197270) had 45,639,272 transfers and 18,524,529 transaction-token groups. Figures below are billions of token units, rounded after summing.
 
-- [Four-signal fusion](https://dune.com/queries/8233932)
-- [Funding-signal manifest](https://dune.com/queries/8233139)
-- [Mutual-best reverse-event sensitivity](https://dune.com/queries/8229715)
-- [Known-entity and extreme-case audit](https://dune.com/queries/8238802)
-- [Individual-case evidence audit](https://dune.com/queries/8238924)
-- [Two-window lightweight validation](https://dune.com/queries/8239247)
+| Token | Gross transfers | Sum of group maxima | Positive net credits | Net / gross |
+| --- | ---: | ---: | ---: | ---: |
+| USDC | 1,360.68 | 811.28 | 364.37 | 26.78% |
+| USDT | 558.62 | 386.05 | 247.81 | 44.36% |
 
-The five Q11A manifest blocks reconstruct to 1,876 unique addresses and 32
-strong flags. Joining the blocks with `~` produces 88,171 characters and
-SHA-256:
+The split example shows an undercount. Across this window the sum of group maxima was **2.23×** net movement for USDC and **1.56×** for USDT. The direction depends on transaction structure. None of these totals measures retail purchases.
 
-```text
-3abbfd393dad2c51d95e40c35cc07323b150e86f90e60c2fd4ce7141435997c1
-```
+## What changes the review queue?
 
-## Glossary
+An address qualifies if at least one token has 10 or more nonzero transaction-token groups over at least four active days. Each of the 399,930 qualifying addresses gets up to four signals based on timing, counterparty concentration, funding and cost. The families can be correlated. Two or more send an address to review.
 
-| Term | Meaning in this project |
-| --- | --- |
-| Actor proxy | One Ethereum address used as a measurable stand-in for an actor; not proof of a person or entity. |
-| Address-token pair | One actor proxy paired with USDC or USDT. |
-| Transaction-token group | All transfer legs for one token in one transaction after address-level netting. |
-| Transaction-token movement | Balanced value counted once after netting; not the sum of raw transfer legs. |
-| Qualified pair | An address-token pair with at least 10 nonzero groups across at least 4 active days. |
-| Signal family | One independent screening dimension; multiple branches inside one family still count once. |
-| `organic candidate` | A qualified actor with zero implemented signal families. |
-| `ambiguous` | A qualified actor with exactly one signal family. |
-| `likely inorganic` | A qualified actor with at least two signal families; not confirmed misconduct. |
-| Strict estimate | Leaves every ambiguous actor out of the named side. |
-| Inclusive estimate | Assigns every ambiguous actor to the named side. |
-| Nominal USD | Stablecoin face-value assumption of one token unit per USD; not a market-price observation. |
-| Implementation check | A structural identity for joins, partitions, units, or anchors; not a truth label. |
+The cost test compares the entire transaction's execution fee with its combined USDC and USDT movement at nominal face value. Each qualifying address-token group inherits that comparison. The address may have paid none of the gas. The cost flag fires at the selected threshold when at least half of an address's qualifying groups meet the test.
 
-## Package Contents
+| Required frequency | Cost flag | No flags | One family | Two or more | Extra reviews vs 50% |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **At least 50%** | 142,666 | 246,237 | 147,761 | **5,932** | — |
+| At least 25% | 167,516 | 222,271 | 170,850 | 6,809 | 877 |
+| At least once | 220,652 | 172,177 | 218,057 | 9,696 | 3,764 |
 
-- `README.md` — entry point, method, results, glossary, and limitations.
-- `SUMMARY.md` — frozen numeric ledger and complete public-query inventory.
-- `findings.md` — detailed rulings, validation evidence, failure modes, and
-  correction record.
+**What would a looser rule buy?** Moving from 50% to once adds 77,986 cost flags. Of those, 74,060 go from zero to one family, 3,764 cross from one to two and 162 were already in review. The queue grows **63.45%**. How many of the additional reviews are useful is unknown.
 
-## Limits
+[Derive the transitions in SQL](review_changes.sql) using the three saved [Q11B rows](https://dune.com/queries/8233932). The rules are nested on the same cohort. Only the cost flag changes. This recovers group sizes without identifying individual addresses. The diagnostic query exposes all three choices. The 50% rule was selected after that comparison.
 
-The result applies only to Ethereum USDC/USDT activity in the stated windows,
-under the frozen thresholds and observed Dune tables. Address labels and CEX
-lists have incomplete and time-varying coverage. The method does not observe
-off-chain ownership, account relationships, intent, private relays, or actors
-that split activity below the qualification gate. Internal zero-residual
-checks validate implementation only. Without labeled ground truth, precision,
-recall, and a causal interpretation remain unmeasured.
+<details>
+<summary>How many addresses can have more than two signals?</summary>
+
+Timing, counterparty, funding and cost contribute 10,886 + 4,226 + 1,876 + 142,666 = 159,654 hits. The 147,761 single hits and two per reviewed address consume 159,625. The surplus is 29. A three-hit address uses one extra hit and a four-hit address uses two. That puts **15 to 29** addresses at three or four hits, leaving **5,903 to 5,917** with exactly two. Strong funding is a subset of the funding flag. These bounds follow from the totals.
+
+</details>
+
+## Where I would use it
+
+For triage I would first sample the 877 addresses that enter at 25%, alongside addresses already in review. I would check transaction senders, contract roles and counterparties before deciding whether the extra workload pays off. A change of rule alone cannot establish accuracy.
+
+The historical labels `organic candidate`, `ambiguous` and `likely inorganic` mean zero, one and at least two flags. An address is a proxy. The 1.48% review rate cannot estimate the share of bots, people or payment volume.
+
+- [40 selected cases](https://dune.com/queries/8238924) covered 10,710 groups. Three families were recomputed. Funding was inherited. Only 12 cases had a public label.
+- [Two adjacent windows](https://dune.com/queries/8239247) used three families in both windows, omitting funding. The main-window count with those three was 5,525. The earlier window had 3,306 out of 350,671.
+- [Method and failure cases](findings.md) · [Comparison with Visa Onchain Analytics](comparison_analysis.md) · [Original expanded notes](https://github.com/six-decimals/onchain-data-portfolio/blob/b35dc742d87091d3eeaee74fa7141dd8502d596a/05-own-methodology/README.md) · [Portfolio](../README.md)

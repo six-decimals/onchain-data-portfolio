@@ -1,16 +1,9 @@
--- Dune query: https://dune.com/queries/8126792/
--- File: fee_logic_macro.sql
--- Decision B9=3:
---   Reuse the DECIMAL fee and revenue arithmetic.
---   Keep the Uniswap V3 token-side selector protocol-specific.
---   Keep state-interval joins inside each model.
--- Decision B3-02=1:
---   Validate this macro by same-snapshot row parity.
---   Historical USD totals from query 8075341 are not acceptance anchors.
--- Frozen expected result from the same-snapshot validation:
---   Full-window divisor, fees, and revenue mismatch rows = 0.
---   Three-day-overlap divisor, fees, and revenue mismatch rows = 0.
---   Fees difference, revenue difference, and accounting residual = 0.000000.
+-- Shared fee formulas and the Uniswap V3 input-token selector.
+-- The historical macro test (8126792) no longer has the original SQL in
+-- its editor. The full-window baseline comparison is a separate check.
+-- https://dune.com/queries/8127558/  See parity_check.sql.
+-- Local, synthetic checks of these macros live in test/replay.py.
+-- A missing fee base contributes zero to sums. Check fee_base_usd for coverage.
 
 {% macro fee_usd_from_ppm(fee_base_usd, fee_tier_ppm) -%}
     CASE

@@ -1,144 +1,71 @@
-# Uniswap V3 USD Valuation Incident Repair
+# Uniswap V3 · Which side of a swap sets the fee?
 
-This change package serves engineering and product teams. They will query which rows changed, why each row changed, whether any unrelated row moved, and whether the repaired fee and revenue model can be reproduced from public data.
+I used `dex.trades.amount_usd` to estimate fees across Ethereum Uniswap V3. In two WETH/AVAIL swaps it matched the output valuation at six decimals. The pool charged its fee on the input. Changing the metric lowered estimated fees by **$19,396.77** and estimated protocol revenue by **$3,232.80**.
 
-## What this package fixes
+[Integer amounts](swap_amounts.sql) · [Both valuations](swap_values.sql) · [Impact CSV](impact.csv) · [Detailed investigation](root_cause.md)
 
-The legacy model used `dex.trades.amount_usd` as the fee-calculation base.
+## Start with one swap
 
-For two material WETH/AVAIL trades, `amount_usd` matched the bought WETH leg. The raw Swap events were valid, but the fee model needed the USD value of the sold input token.
+In [event 18](https://etherscan.io/tx/0xb1a43313b51512b45fc5d921838a8a6427266f4326e5d82cde7cdbe02daa3349#eventlog), pool [0x80f8…ddb2](https://etherscan.io/address/0x80f8143fa056a063aaeecec3323aa3426262ddb2) took in 2,154.172 AVAIL and sent 1,072.464 WETH. The 10,000 ppm fee tier implies roughly 21.54 AVAIL of fees. At the [minute reference price](https://dune.com/queries/7992273/) of $0.002894 this is about **$0.06**. The previous estimate was $19,003.85.
 
-For the 142 repaired rows, the fixed formula is:
+The preceding hop spent 697.268911 USDT acquiring the AVAIL. That execution cost, the input's reference value and the output's value answer different questions. This analysis estimates USD fees from the input at a specified price. It does not establish executable fair value or transaction profit.
 
-```text
-fixed_fee_base_usd
-    = token_sold_amount
-    × sold_token_minute_price_usd
+This swap is the backrun trade in a [same-block incident reported in July 2026](https://cointelegraph.com/news/trader-loses-2m-in-same-block-backrun-extraction-exploit). An earlier swap in the same block routed about 1,117 WETH into this small pool, and this trade sold AVAIL back at the displaced price. The repair was made from the fee formula alone. The link to the incident was found afterwards by reading the transaction logs.
+
+## How much of the change came from two rows?
+
+The [decoded event check](swap_amounts.sql) matched the signed integer quantities to both curated trades before applying decimals or USD prices. The [two-leg diagnostic](swap_values.sql) then gave these estimates.
+
+| Swap | Previous base, USD | Input at minute price, USD | Estimated fee change at 1% |
+| --- | ---: | ---: | ---: |
+| [First](https://etherscan.io/tx/0xb1a43313b51512b45fc5d921838a8a6427266f4326e5d82cde7cdbe02daa3349#eventlog) | 1,900,384.829449 | 6.234174 | −$19,003.79 |
+| [Second](https://etherscan.io/tx/0x8e9729a99617f32f9a235ed315bc5affd9749547c5d2bda50c8166648211293e#eventlog) | 58,569.801249 | 19,202.152021 | −$393.68 |
+
+Together the two imply about −$19,397.46 before rounding individual display values. The first alone explains roughly 98% of the net change. The $0.69 difference from the aggregate is a residual estimate. The two-leg diagnostic and final model use different intermediate precision.
+
+<details>
+<summary>Check net and absolute changes by reason code in DuneSQL</summary>
+
+```sql
+SELECT reason_code,
+       COUNT(*) AS changed_rows,
+       COUNT(fee_base_delta_usd) AS comparable_rows,
+       SUM(fee_base_delta_usd * fee_tier / 1000000.0) AS net_fee_change_usd,
+       SUM(ABS(fee_base_delta_usd) * fee_tier / 1000000.0) AS gross_fee_change_usd
+FROM query_8072957
+GROUP BY reason_code
 ```
 
-Every other row retains the legacy fee base. The repair keeps the original Swap events and `dex.trades.amount_usd`.
+This follow-up uses the six-decimal affected-row output. The published financial totals use the full calculation. Inspect the comparable-row count before interpreting the sums.
 
-## Scope
+</details>
 
-```text
-Blockchain: Ethereum
-Protocol:   Uniswap V3
-Window:     [2026-06-14 00:00:00, 2026-07-14 00:00:00) UTC
-Pool:       0x80f8143fa056a063aaeecec3323aa3426262ddb2
-Pair:       WETH/AVAIL
-```
+## Scope and correction to the article
 
-Primary data paths:
+Ethereum, `[2026-06-14, 2026-07-14)` UTC. The [original article](https://medium.com/@six-decimals/i-rebuilt-uniswap-v3s-revenue-from-raw-on-chain-data-token-terminal-and-i-disagree-by-1-80-10688525ed0a) overstated the extent of input-side repricing. The [original model](https://dune.com/queries/7992111/) used the curated trade value. The repair examined all 256 rows in this pool, changed 142 bases and left 114 unchanged at six decimals. Across the 3,105,881 trade rows, 12,314 remained unpriced.
 
-* `dex.trades`
-* `prices.usd`
-* `tokens.erc20`
-* `uniswap_v3_ethereum.uniswapv3pool_evt_swap`
-* `uniswap_v3_ethereum.uniswapv3factory_evt_poolcreated`
-* `uniswap_v3_ethereum.uniswapv3pool_evt_setfeeprotocol`
+| USD | Original | Corrected | Corrected vs Token Terminal |
+| --- | ---: | ---: | ---: |
+| Fees | 7,457,019.23 | 7,437,622.46 | +1.62% |
+| Supply-side fees | 6,036,443.16 | 6,020,279.19 | +1.63% |
+| Protocol revenue | 1,420,576.07 | 1,417,343.27 | +1.57% |
 
-## Result
+The remaining gap is unresolved. A separate [window-wide pricing experiment](pricing_checks.md) moved total fees by only −$81.32 despite large individual pool changes in both directions. I kept the repair within the reviewed pool.
 
-| Check                              |    Result |
-| ---------------------------------- | --------: |
-| Base trade rows                    | 3,105,881 |
-| Unique `(tx_hash, evt_index)` keys | 3,105,881 |
-| Target-pool rows reviewed          |       256 |
-| Repaired rows                      |       142 |
-| Verified no-op target rows         |       114 |
-| Unaffected rows proven unchanged   | 3,105,739 |
-| Legacy unpriced rows retained      |    12,314 |
-| Unexpected changed rows            |         0 |
+[Priced withdrawals](https://dune.com/queries/7992194/) were $1,358,488.57 across 66,088 of 66,648 nonzero withdrawal legs. The original accrual exceeded that sum by $62,087.50. Substituting the corrected accrual with withdrawals held fixed gives $58,854.70 by subtraction. The time boundaries, valuation times and 560 missing prices prevent treating the gap as a receivable. [Event vs call reconciliation](https://dune.com/queries/7992455/) used 62,067 pool-transaction groups.
 
-The largest reviewed row had:
+## Reproduce the historical check
 
-```text
-legacy amount_usd = $1,900,384.829449
-input-side USD    = $6.234174
-multiple          = 304,833.4685×
-```
+1. [List the changed rows](affected_rows.sql) · [8072957](https://dune.com/queries/8072957/). Keep the detailed result when forking.
+2. [Calculate the financial impact](model_fixed.sql) · [8075341](https://dune.com/queries/8075341/). This query reconstructs the correction itself.
+3. [Compare the keys and values](regression_diff.sql) · [8080408](https://dune.com/queries/8080408/). This query reads `query_8072957` and reconstructs the policy. Point it at your fork if testing a changed version.
 
-## Metric impact
+The historical check found 3,105,739 other fee bases unchanged at six decimals. Its pass condition includes frozen counts. It does not run the financial query or independently test which directional fee divisor was correct. The [incremental comparison](../03-incremental-dbt/) uses a later source snapshot.
 
-| Metric           |              Before |               After |            Change |   Change % |
-| ---------------- | ------------------: | ------------------: | ----------------: | ---------: |
-| Fees             | `$7,457,019.231172` | `$7,437,622.456387` | `-$19,396.774785` | `-0.2601%` |
-| Supply-side fees | `$6,036,443.164674` | `$6,020,279.185686` | `-$16,163.978988` | `-0.2678%` |
-| Revenue          | `$1,420,576.066498` | `$1,417,343.270700` |  `-$3,232.795798` | `-0.2276%` |
+### Before reusing the rule
 
-The unrounded accounting residual is `$0.000000`. Independently rounded six-decimal outputs produce a `$0.000001` display-only residual.
+Two synthetic cases expose differences between the model and the historical regression. A missing old value with a known input can enter the model's affected set while the regression excludes it. With an old base of 2.0000004 and an input value of 1, the model's unrounded comparison crosses 100% while the six-place comparison lands on 100%.
 
-## Files
+The [proposed policy examples](policy_cases.sql) route missing values to review and use the same six-place comparison for both decisions. The historical files are preserved. A relative threshold can miss a large increase from a very small old base. Inspect absolute dollar effects as well.
 
-| File                  | Purpose                                                          |
-| --------------------- | ---------------------------------------------------------------- |
-| `root_cause.md`       | Evidence, root cause, policy decisions, residuals, and error log |
-| `model_fixed.sql`     | Repaired fee and revenue model                                   |
-| `affected_rows.sql`   | Complete 142-row repair set with keys and reason codes           |
-| `regression_diff.sql` | Expected-versus-actual and unaffected-row checks                 |
-| `impact.csv`          | Before-and-after metric differences                              |
-| `SUMMARY.md`          | Sixty-second recruiter summary                                   |
-
-## Public Dune queries
-
-| Query                                        | Purpose                      |
-| -------------------------------------------- | ---------------------------- |
-| [7992111](https://dune.com/queries/7992111/) | Frozen legacy model          |
-| [7992273](https://dune.com/queries/7992273/) | Initial WETH/AVAIL diagnosis |
-| [8072957](https://dune.com/queries/8072957/) | Accepted affected-row set    |
-| [8075341](https://dune.com/queries/8075341/) | Fixed model                  |
-| [8080408](https://dune.com/queries/8080408/) | Regression diff              |
-
-## Reproduction
-
-1. Run `affected_rows.sql`.
-2. Confirm that it returns 142 unique affected keys, 140 ordinary reason rows, two material reason rows, and no null fixed values.
-3. Run `model_fixed.sql`.
-4. Confirm these six-decimal outputs:
-
-```text
-fees_usd            = 7437622.456387
-supply_side_fees_usd = 6020279.185686
-revenue_usd         = 1417343.270700
-```
-
-5. Run `regression_diff.sql`.
-6. Confirm:
-
-```text
-matched_changed_rows      = 142
-missing_expected_rows     = 0
-unexpected_actual_changed_rows = 0
-changed_unaffected_rows   = 0
-all_checks_pass           = true
-```
-
-`regression_diff.sql` reads the accepted public result through `query_8072957`.
-
-## Policy decisions
-
-| Decision | Choice                                               |
-| -------- | ---------------------------------------------------- |
-| B1       | Real but extreme on-chain behavior                   |
-| B2       | Repair the metric formula                            |
-| B3       | Recompute all 142 affected rows in the frozen window |
-| B26      | Serve engineering and product users                  |
-
-The complete alternatives, benefits, costs, and evidence are in `root_cause.md`.
-
-## Acceptance statement
-
-The model changes exactly the accepted 142-row repair set. It leaves the other 3,105,739 rows unchanged at six-decimal reporting precision. Every changed row retains `tx_hash`, `evt_index`, `block_number`, and `reason_code`.
-
-## Limits
-
-This package does not apply a global all-pool or all-time rewrite.
-
-The fixed USD values depend on the sold-token minute prices in `prices.usd`. A separate review is required before extending the policy outside the accepted WETH/AVAIL scope.
-
-## Related work
-
-This incident package follows the published Uniswap V3 revenue reconstruction:
-
-* [Medium article](https://medium.com/@biylj52/i-rebuilt-uniswap-v3s-revenue-from-raw-on-chain-data-token-terminal-and-i-disagree-by-1-80-10688525ed0a)
-* [Portfolio repository](https://github.com/six-decimals/onchain-data-portfolio)
+[Numeric summary](SUMMARY.md) · [Pricing diagnostics](pricing_checks.md) · [Previous project notes](https://github.com/six-decimals/onchain-data-portfolio/blob/b35dc742d87091d3eeaee74fa7141dd8502d596a/01-fee-base-fix/README.md) · [Portfolio](../README.md)

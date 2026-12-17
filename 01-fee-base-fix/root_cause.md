@@ -258,7 +258,7 @@ All 3,105,739 unaffected rows remained unchanged at the required six-decimal rep
 
 Source: Dune query [8080408](https://dune.com/queries/8080408/).
 
-## 10. 口径裁决 — Metric policy decisions
+## 10. Convention ruling
 
 ### B1 — What was the abnormal number?
 

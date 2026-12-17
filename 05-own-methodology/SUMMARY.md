@@ -35,8 +35,8 @@ Both tokens expose six verified decimals in the observed source data.
 | Duplicate-key surplus | 0 | 0 | 0 |
 | Null event keys | 0 | 0 | 0 |
 
-Raw and curated row counts, event keys, and exact raw amounts reconcile for
-the frozen main window.
+For the frozen main window, row counts, distinct key counts and exact raw amount
+totals agree. The two tables were not joined key by key.
 
 ## Movement and Qualification Ledger
 
@@ -217,7 +217,7 @@ therefore valid only for the identical three-family lightweight pipeline.
 
 | Check | Status |
 | --- | --- |
-| Raw/curated event reconciliation | Passed |
+| Decoded vs. curated transfers | Row counts, distinct event key counts and raw amount totals matched |
 | Exact raw-amount and movement identities | Passed |
 | Qualification and actor partitions | Passed |
 | Four-family classification partition | Passed |

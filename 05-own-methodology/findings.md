@@ -4,8 +4,8 @@
 
 The analyst needs to prioritize Ethereum stablecoin actors for review without
 pretending that public labels provide ground truth. The model therefore
-classifies sustained USDC/USDT address activity by the number of independent
-screening families it hits.
+classifies sustained USDC/USDT address activity by the number of separately
+defined screening families it hits.
 
 The ruling is narrow:
 
@@ -34,8 +34,8 @@ The live schemas were empirically checked before the final pipeline was built.
 | Entity annotation | `labels.addresses` | `blockchain`, `address`, `name`, `category`, `contributor`, `source`, `created_at`, `updated_at`, `model_name`, `label_type` |
 | CEX annotation | `cex.addresses` | `blockchain`, `address`, `cex_name`, `distinct_name`, `added_by`, `added_date` |
 
-`erc20_ethereum.evt_transfer` is the primary source. `tokens.transfers` is an
-independent curated reconciliation layer and must be filtered to
+`erc20_ethereum.evt_transfer` is the primary source. The coverage check uses
+`tokens.transfers` as a second source and filters it to
 `blockchain = 'ethereum'`. Labels and CEX lists are annotations, not on-chain
 ownership records.
 
@@ -47,9 +47,10 @@ The token scope is exact:
 Both expose six decimals in the verified data. Base events retain positive
 amounts and exclude the zero address and self-transfers.
 
-The event grain is token contract plus transaction hash plus event index. The
-main-window audit found 50,207,977 rows, the same number of distinct event
-keys, zero duplicate surplus, and exact raw/curated amount reconciliation.
+An event key combines the token contract, transaction hash and event index.
+In the main window, each table had 50,207,977 rows and 50,207,977 distinct
+event keys. The raw amount totals matched exactly. The audit did not join
+the tables on individual event keys.
 
 ## 3. Transaction-Token Movement
 
@@ -441,9 +442,13 @@ Relevant preserved stage-limit execution IDs include:
 
 ## 16. Evidence Boundary
 
+The decoded and curated tables agree on row counts, distinct event key counts
+and raw amount totals for each token. Two different transfers of the same
+amount could still appear in place of one another without changing any of
+those totals.
+
 Proven for the frozen source snapshot and queries:
 
-- raw/curated event keys and exact raw amounts reconcile;
 - transaction-token movement and unit conversions close internally;
 - qualification, family counts, and class partitions satisfy their identities;
 - funding and reverse-pair manifests reconstruct without row loss;

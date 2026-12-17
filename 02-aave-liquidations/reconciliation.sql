@@ -1,8 +1,8 @@
 -- Dune query: https://dune.com/queries/8092306/
 /*
 Purpose:
-  Build the priced Aave V3 Ethereum liquidation model under rulings
-  B05=1, B06=1, B07=1, and B08=1, then reconcile both liquidation legs
+  Build the priced Aave V3 Ethereum liquidation model and reconcile
+  both liquidation legs
   against the main-market rows in lending.borrow and lending.supply.
 
 Reconciliation key:
@@ -24,16 +24,12 @@ Sign convention:
   Spellbook stores both liquidation legs as negative lending outflows.
   Magnitude comparisons therefore use ABS on Spellbook amounts.
 
-Expected output:
+Historical output for the saved window:
   Exactly 1 row and 56 columns.
   If every event and amount reconciles exactly,
   step6_reconciliation_status will be PASS_EXACT_RECONCILIATION.
   If exact USD differences exist, the row will also identify the largest
   numerical difference on each liquidation leg.
-
-Paste back:
-  Paste the complete single result row with all 56 columns.
-  If the query fails, paste the complete error and execution ID.
 */
 
 WITH raw_liquidations AS (
